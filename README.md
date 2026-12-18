@@ -4,7 +4,7 @@ Windows 桌面下载器，使用 Rust、Tauri 2 和 Vue 3。支持下载记录�
 
 ## 使用
 
-从 Releases 下载并运行 下载器.exe。需要 Microsoft Edge WebView2 运行时。浏览器扩展及安装说明见 extension 目录。
+下载并运行 [dloader.exe](https://github.com/seeyouline/dloader/releases/download/v0.5.9/dloader.exe)。需要 Microsoft Edge WebView2 运行时。浏览器扩展及安装说明见 extension 目录。
 
 ## 本地构建
 
