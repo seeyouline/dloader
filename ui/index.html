@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>下载器</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div class="shell" :style="{ '--side': sideW + 'px' }">
+      <main class="wrap">
+        <header class="app-head">
+          <div class="app-mark" aria-hidden="true">↓</div>
+          <div class="app-title"><h1>下载器</h1><span class="ver" id="app-ver"></span></div>
+          <!-- 版本号由界面启动时从 exe 自己问（app_version）；这里**故意不写死**，写死就会腐烂 -->
+          <span class="status" :class="{ busy }" role="status">{{ status }}</span>
+          <span class="hspacer"></span>
+          <button class="mini" :disabled="adding" @click="batch = !batch">{{ batch ? "单条链接" : "批量添加" }}</button>
+          <button class="head-action" @click="showSettings = true">设置</button>
+        </header>
+
+        <section class="composer">
+        <div class="batch" v-if="batch">
+          <textarea v-model="batchText" :disabled="adding" spellcheck="false" aria-label="批量地址" placeholder="每行一个下载地址，重复行会自动合并"></textarea>
+          <small>{{ batchUrls.length }} 个地址 · 使用下方目录 · 不附带 Cookie · 失败的地址会留在这里</small>
+        </div>
+        <label class="field" v-else>
+          <span>下载地址</span>
+          <input
+            v-model="url"
+            type="text"
+            spellcheck="false"
+            placeholder="粘贴 HTTP 或 HTTPS 链接"
+            @keyup.enter="start"
+          />
+          <button class="mini" title="把剪贴板里的内容粘进来" @click="pasteInto('url')">粘贴</button>
+          <button class="mini" title="清空下载地址" @click="url = ''">清空</button>
+        </label>
+
+        <label class="field">
+          <span>保存到</span>
+          <input v-model="dir" @input="manualDir = true" type="text" spellcheck="false" placeholder="例如 D:\下载" />
+          <button class="mini" title="把剪贴板里的路径粘进来" @click="pasteInto('dir')">粘贴</button>
+          <button class="mini" title="使用自动目录规则" @click="manualDir = false; previewDirectory()">自动</button>
+        </label>
+        <small class="directory-mode">{{ manualDir ? "手动目录优先" : batch ? "自动匹配 · 每条链接独立选择目录" : "自动匹配保存目录" }}</small>
+
+        <div class="bar">
+          <button
+            class="primary"
+            :disabled="lineTesting || adding || (batch && !batchUrls.length)"
+            @click="start"
+            title="加入队列；队列会自动开始下载"
+          >
+            {{ adding ? "正在添加…" : batch ? "加入队列 · " + batchUrls.length : "加入队列" }}
+          </button>
+          <button :disabled="!busy" @click="cancel">停止并保留</button>
+          <button
+            :disabled="!busy"
+            class="danger"
+            title="只删除本次新建的临时数据，保留旧存档"
+            @click="cancelAndDelete"
+          >
+            取消并删除
+          </button>
+          <button :disabled="!target" @click="openFolder">打开所在文件夹</button>
+          <button @click="browse">选择目录…</button>
+        </div>
+        </section>
+
+        <!-- 多任务队列：每条任务有自己的链接和保存目录，同一时刻跑一个，其余排队 -->
+        <section class="queue" :class="{ expanded }">
+          <div class="queue-head">
+            <b>任务队列</b>
+            <button class="mini" @click="refreshHistory">刷新</button>
+            <input type="search" v-model="query" placeholder="搜索文件或目录" aria-label="搜索任务">
+            <button class="mini" @click="togglePause" title="暂停后续任务，当前下载会继续">{{ paused ? "继续队列" : "暂停队列" }}</button>
+            <button class="mini" :disabled="!hasFinished" @click="clearFinished" title="只清除成功记录，保留文件">清除完成记录</button>
+            <button class="mini" @click="expanded = !expanded">{{ expanded ? "收起" : "展开" }}</button>
+          </div>
+          <div class="qtabs">
+            <button v-for="t in tabs" :key="t.id" :aria-pressed="filter === t.id" @click="filter = t.id">{{ t.label }} <b>{{ t.count }}</b></button>
+          </div>
+          <div v-if="queueRecoveryNotice" class="qnotice" role="status">{{ queueRecoveryNotice }}</div>
+          <div v-if="queueBackupWarning" class="qnotice" role="status">{{ queueBackupWarning }}</div>
+          <div v-if="paused" class="qnotice">队列已暂停 · 当前下载不受影响</div>
+          <transition-group name="task" tag="div" class="queue-list">
+            <div v-if="!visibleJobs.length" key="empty" class="qempty">{{ jobs.length ? "没有符合条件的任务" : "粘贴链接或批量添加，任务将按顺序下载" }}</div>
+            <div v-for="j in visibleJobs" :key="j.id" class="qrow" :class="'q-' + j.state">
+              <span class="qbadge">{{ stateText(j.state) }}</span>
+              <div class="qinfo">
+                <span class="qname" :title="j.name">{{ j.name }}</span>
+                <span class="qdir" :title="j.outputPath || j.dir">{{ j.outputPath || j.dir }}</span>
+                <span class="qdir history-info" :title="historyTimes(j)">{{ historyInfo(j) }}</span>
+                <span class="history-error" v-if="j.message" :title="j.message">{{ j.message }}</span>
+                <progress v-if="j.state === 'running' && busy && prog" :value="prog.ratio" max="1"></progress>
+              </div>
+              <span class="qacts">
+                <template v-if="j.state === 'pending'">
+                  <button class="mini" title="排到下一个跑（不打断正在下载的）" @click="promoteJob(j.id)">
+                    插队
+                  </button>
+                  <button class="mini" @click="cancelJob(j.id)">取消</button>
+                </template>
+                <template v-else-if="j.state === 'running'">
+                  <span v-if="busy && prog">{{ (prog.ratio * 100).toFixed(1) }}% · {{ prog.speed }}</span>
+                  <button class="mini" @click="cancelJob(j.id)">停止并保留</button>
+                </template>
+                <template v-else>
+                  <button v-if="j.outputPath" class="mini" :disabled="!j.fileAvailable" @click="openHistory(j, false)">打开文件</button>
+                  <button v-if="j.outputPath" class="mini" :disabled="!j.fileAvailable" @click="openHistory(j, true)">打开目录</button>
+                  <button
+                    v-if="j.state === 'failed' || j.state === 'cancelled'"
+                    class="mini"
+                    @click="retryJob(j)"
+                  >
+                    {{ j.resumable ? "继续" : "重试" }}
+                  </button>
+                  <button class="mini" @click="removeJob(j.id)">移除</button>
+                </template>
+              </span>
+            </div>
+          </transition-group>
+        </section>
+
+        <section class="card transfer" :class="{ 'is-active': busy }">
+          <div class="transfer-head">
+            <div>
+              <div class="transfer-label">下载速度</div>
+              <strong class="transfer-speed">{{ busy && prog ? prog.speed : "—" }}</strong>
+            </div>
+          <div class="pct">
+            {{ prog ? pct.toFixed(1) + "%" : "—" }}
+            <small v-if="prog && prog.boost > 0" class="boost">加速 {{ prog.boost.toFixed(1) }}×</small>
+          </div>
+          </div>
+          <div class="track"><div class="fill" :style="{ width: (prog ? prog.ratio * 100 : 0) + '%' }"></div></div>
+          <div class="stats">
+            <span>已下载 <b>{{ prog ? prog.doneText : "—" }}</b> / {{ prog ? prog.totalText : "—" }}</span>
+            <span>剩余 <b>{{ prog ? prog.eta : "—" }}</b></span>
+            <span>连接 <b>{{ prog ? prog.active : 0 }}</b>（峰值 {{ prog ? prog.maxActive : 0 }}）</span>
+            <span v-if="prog && prog.hasBase">单连接基线 <b>{{ prog.baseSpeed }}</b></span>
+            <span v-if="linePercent !== null">占宽带上限 <b>{{ linePercent }}%</b></span>
+          </div>
+          <div class="target" v-if="target">保存到：{{ target }}</div>
+          <div class="target" v-if="prog && prog.recoveredText">已校验并恢复 {{ prog.recoveredText }} · 还需下载 {{ prog.remainingText }}</div>
+        </section>
+
+        <div class="chart-head">
+          <h2>速度曲线</h2>
+          <span class="chart-key">实时速度</span>
+        </div>
+        <div class="graphwrap" ref="graphWrap">
+          <div class="chart-empty" v-if="samples.length < 2">{{ busy ? "正在采集速度…" : "开始下载后显示速度变化" }}</div>
+          <canvas class="graph" ref="graph" @mousemove="onHover" @mouseleave="onHoverEnd"></canvas>
+          <canvas class="graphcross" ref="cross"></canvas>
+          <div
+            class="graphtip"
+            v-if="tip.show"
+            :style="{ left: tip.x + 'px', top: tip.y + 'px' }"
+          >{{ tip.text }}</div>
+        </div>
+
+      </main>
+
+      <!-- 可拖动的分隔条：事件区做成右侧独立面板，左边调参数/看进度、右边看日志，两不打扰 -->
+      <div
+        class="splitter"
+        :class="{ dragging }"
+        title="拖动调整宽度；双击复位"
+        @pointerdown="startDrag"
+        @dblclick="resetSide"
+      ></div>
+
+      <aside class="side">
+        <div class="side-head">
+          <h2>活动日志</h2>
+          <button
+            class="mini"
+            :disabled="!logs.length"
+            title="清空日志（不影响正在进行的下载）"
+            @click="clearLogs"
+          >
+            清空
+          </button>
+        </div>
+        <div class="logbox" ref="logBox">
+          <div v-for="(l, i) in logs" :key="i" class="logline">
+            <span class="lt">{{ l.t }}</span>
+            <span class="lm">{{ l.short }}</span>
+            <span
+              v-if="l.detail"
+              class="ltog"
+              :title="l.open ? '收起详情' : '展开详情'"
+              @click="l.open = !l.open"
+            >{{ l.open ? "▾" : "▸" }}</span>
+            <transition name="fold">
+              <div v-if="l.detail && l.open" class="ldetail">{{ l.detail }}</div>
+            </transition>
+          </div>
+          <div v-if="!logs.length" class="hint">
+            暂无下载事件
+          </div>
+        </div>
+      </aside>
+      </div>
+
+      <!-- 设置：把"配置类/一次性"的东西都收在这里，主窗口只留下载本身 -->
+      <transition name="modal">
+      <div class="modal-mask" v-if="showSettings" @click.self="showSettings = false">
+        <div class="modal" ref="settingsPanel" role="dialog" aria-modal="true" aria-label="设置" @keydown="onSettingsKey">
+          <div class="modal-head">
+            <span>设置</span>
+            <button class="icon" title="关闭" @click="showSettings = false">✕</button>
+          </div>
+          <div class="modal-body">
+            <section class="directory-settings">
+              <strong>自动保存目录</strong>
+              <p class="modal-hint">域名包含子域名，优先于后缀。同类规则按从上到下匹配。后缀取自链接路径，未匹配时使用下载文件夹。</p>
+              <div class="directory-rule" v-for="(rule, i) in directoryRules" :key="i">
+                <select v-model="rule.kind" aria-label="规则类型"><option value="domain">域名</option><option value="extension">后缀</option></select>
+                <input v-model="rule.pattern" :placeholder="rule.kind === 'domain' ? 'example.com' : 'zip 或 tar.gz'" aria-label="匹配内容">
+                <input v-model="rule.dir" placeholder="完整保存目录" aria-label="规则保存目录">
+                <button class="mini" @click="directoryRules.splice(i, 1)">移除</button>
+              </div>
+              <div class="modal-actions">
+                <button class="mini" @click="directoryRules.push({kind:'extension', pattern:'', dir})">添加规则</button>
+                <button class="mini" @click="saveDirectoryRules">保存规则</button>
+              </div>
+              <p v-if="rulesError" class="rule-error" role="alert">{{ rulesError }}</p>
+            </section>
+            <label class="field">
+              <span>关窗行为</span>
+              <select class="wide" v-model="closeToTray" @change="saveCloseBehavior">
+                <option :value="true">收进系统托盘，后台继续待命</option>
+                <option :value="false">直接退出程序</option>
+              </select>
+            </label>
+            <div class="modal-hint">
+              选「收进托盘」时，叉掉窗口后浏览器下载仍会自动接管；选「直接退出」则连托盘和接管一起结束。
+            </div>
+
+            <label class="field">
+              <span>代理</span>
+              <input
+                v-model="proxy"
+                type="text"
+                spellcheck="false"
+                placeholder="留空 = 自动（读 Windows 系统代理，也就是梯子开的那种；没有就直连）"
+              />
+            </label>
+
+            <label class="field">
+              <span>Cookie</span>
+              <input
+                v-model="cookie"
+                type="text"
+                spellcheck="false"
+                placeholder="需要登录才给下的链接才填：浏览器 F12 → Network → 复制 Cookie 那一行"
+              />
+            </label>
+
+            <label class="field">
+              <span>用户代理</span>
+              <select v-model="uaPreset">
+                <option value="auto">自动（推荐）</option>
+                <option value="chrome">Chrome</option>
+                <option value="firefox">Firefox</option>
+                <option value="dloader">自报身份</option>
+                <option value="custom">自定义…</option>
+              </select>
+              <input
+                v-if="uaPreset === 'custom'"
+                v-model="uaCustom"
+                type="text"
+                spellcheck="false"
+                placeholder="整串粘贴，例如 Mozilla/5.0 (Windows NT 10.0; Win64; x64) …"
+              />
+              <span v-else class="note">{{ uaNote }}</span>
+            </label>
+
+            <div class="modal-actions">
+              <button :disabled="lineTesting || busy" @click="testLine">
+                {{ lineTesting ? "测速中…" : "测速" }}
+              </button>
+              <button :disabled="busy" title="探一遍 GitHub 的官方地址，看现在能不能走通道" @click="checkGithub">
+                GitHub 通道检测
+              </button>
+              <span class="line-info">{{ lineText }}</span>
+            </div>
+            <div class="modal-hint">
+              测速会真下几十 MB 流量（量这条宽带的上限），测完对之后的下载生效 ——
+              换网后重测一次，加压阈值会按新网重算；通道检测只探 GitHub 的官方地址。
+            </div>
+          </div>
+        </div>
+      </div>
+      </transition>
+
+      <!-- 轻提示：成功/失败/信息，右下角滑入，3 秒自动消失 -->
+      <transition-group name="toast" tag="div" class="toasts">
+        <div v-for="t in toasts" :key="t.id" class="toast" :class="'toast-' + t.kind">
+          <span class="ticon">{{ t.kind === "success" ? "✓" : t.kind === "error" ? "✗" : "•" }}</span>
+          <span>{{ t.text }}</span>
+        </div>
+      </transition-group>
+    </div>
+
+    <!-- 免构建：Vue 用官方全局版直接引，没有打包器参与 -->
+    <script src="./vendor/vue.global.prod.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

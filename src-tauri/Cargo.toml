@@ -1,0 +1,42 @@
+[package]
+name = "dloader"
+version = "0.5.9"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "dloader_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# tray-icon：把程序缩进系统托盘常驻。**这不是装饰** —— 浏览器接管靠本进程里的本地桥
+# （bridge.rs），程序一退接管就静默失效（浏览器自己下，用户看不到任何报错），
+# 所以「关窗口」必须被解释成「收起来继续待命」。详见 lib.rs 的 setup_tray。
+tauri = { version = "2", features = ["tray-icon"] }
+# 选目录用的原生文件夹对话框。用它而不是自己起线程调 rfd：插件的 blocking 版本
+# 内部就负责把对话框派发回主线程，避免"在错误线程弹窗导致卡死"。
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 自研下载引擎（M1）。以路径依赖接入，不复制代码。
+dlengine = { path = "../engine" }
+# 读系统剪贴板（界面上的「粘贴」按钮）。纯 Rust，Windows 走系统 API，不引额外运行时。
+arboard = "3"
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

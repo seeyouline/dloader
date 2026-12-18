@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "下载器 · 浏览器接管",
+  "version": "0.4.0",
+  "description": "在浏览器里点下载，自动交给桌面版「下载器」多连接下载。装在浏览器里的小助手，不联网、不上传任何数据。",
+  "permissions": ["downloads", "contextMenus", "proxy"],
+  "host_permissions": ["http://127.0.0.1:41817/*"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_title": "下载器 · 浏览器接管" }
+}

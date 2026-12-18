@@ -1,0 +1,44 @@
+﻿怎么把这套源码重新编译成 exe
+════════════════════════════════════════
+
+这是「下载器」的完整源码备份（含你最早那个 Python 原型）。
+要重新编译出 exe，需要装：
+
+  1) Rust —— 用 rustup 装 stable 工具链（默认就是 MSVC 目标）
+  2) Visual Studio Build Tools 2022，勾选「使用 C++ 的桌面开发」
+     （Tauri 在 Windows 上必须要 MSVC，别的替代不了）
+  3) 不需要 Node / npm / pnpm —— 前端是免构建的静态页面
+
+（便携包里已经带了一份 WebView2 运行时的离线安装器，在
+  「_启动不了才用它」目录里；重新编译只需要上面 1、2 两项。）
+
+装好后，在「源码与备份\下载器」目录里：
+
+  build.cmd app        :: 出一条 exe（约 2 分钟）
+  build.cmd install    :: 把 exe 复制到桌面
+  build.cmd package    :: 出一条 exe，并把整个便携包（含本说明）重新组装到桌面
+                          （平时不用跑；只在要求刷新便携包时才跑。不生成 zip —— 要发给
+                          别人时自己右键压缩那个文件夹就行）
+  build.cmd test       :: 引擎的单元 + 端到端测试（全本地，不联网）
+  build.cmd livetest   :: 需要联网的测试：验证 HTTPS/TLS 和测速真的能跑
+  build.cmd apptest    :: 界面层单测（地址校验、代理校验、同名文件去重）
+  build.cmd check      :: 只做类型检查
+
+产物位置：
+  src-tauri\target\release\dloader.exe
+
+目录说明：
+  engine\        自研下载引擎（Rust 库，不依赖界面，可单独测试）
+                 关键文件：src\engine.rs（分块/自适应加压/续传）、
+                           src\line.rs（宽带上限测速）、src\util.rs（纯函数）
+  src-tauri\     桌面程序后端（Tauri 2：任务、事件、与界面通信）
+  ui\            界面（免构建静态页 + Vue 3 官方全局版）
+  tools\         环境排障脚本（跟产品本身无关，可以不管）
+
+工程文档在「源码与备份\下载加速器」里：
+  产品方案.md              竞品调研、定位、三种方案与推荐
+  实施计划.md              里程碑、验收标准、环境结论
+  竞品调研-浏览器集成与交互.md   浏览器集成的 7 类方式与已知失效点
+  download_accel.py        你最早的 Python 原型（可以直接跑，有界面）
+
+许可：MIT OR Apache-2.0（公开发布前应补上正式的 LICENSE 文件）

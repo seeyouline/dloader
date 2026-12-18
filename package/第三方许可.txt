@@ -1,0 +1,33 @@
+﻿第三方组件与许可
+════════════════════════════════════════
+
+本程序里含的第三方代码，以及它们的许可：
+
+1) Vue 3（界面框架）
+   形式：官方「全局构建」文件 ui\vendor\vue.global.prod.js（v3.5.43，164KB）
+   许可：MIT License
+   版权：Copyright (c) 2018-present Yuxi (Evan) You and Vue contributors
+   说明：该文件头部本身已带许可声明，随本程序一起分发。
+   许可全文：https://github.com/vuejs/core/blob/main/LICENSE
+
+2) WebView2 Runtime（微软的系统组件）
+   本程序**不打包**它，而是调用目标电脑上已安装的 WebView2。
+   _启动不了才用它\MicrosoftEdgeWebView2Setup.exe 是微软官方的安装器，
+   版权归 Microsoft，按其自身条款使用。
+
+3) 本程序自身的代码
+   许可：MIT OR Apache-2.0
+   源码见本文件夹「源码与备份」。
+   （说明：正式公开发布前，还应该补上标准的 LICENSE 文件；
+     这里先以声明形式给出。）
+
+────────────────────────────────────────
+本程序没有使用、也没有打包任何 GPL 代码：
+
+  - 没有用 aria2（GPL-2.0）
+  - 没有用 Ghost Downloader 3 / Gopeed / persepolis_lib（GPL-3.0）
+  - 没有内嵌 yt-dlp 的打包二进制（其源码是 Unlicense，
+    但官方 PyInstaller 二进制里含 GPLv3+ 代码）
+
+之所以特意说明：下载器这类软件很容易不小心把 GPL 组件打进去，
+那样整个程序就得跟着 GPL。本包内不含任何 GPL 代码。

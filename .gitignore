@@ -1,0 +1,36 @@
+﻿# 前端（Vite / Node）
+node_modules
+dist
+dist-ssr
+*.local
+
+# 日志
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Rust：引擎与 Tauri 的构建产物
+/engine/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# 引擎运行期产物
+*.dshresume
+*.dshresume.tmp
+/selftest_out.bin
+
+# 编辑器
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# CLI 构建产物（build.cmd cli 生成，不进仓库）
+/bin/
